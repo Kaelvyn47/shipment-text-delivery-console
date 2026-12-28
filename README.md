@@ -1,12 +1,12 @@
 # Finding the missing shipment text
 
-Got paged enough for missed cron jobs and duplicate queue deliveries, then lost more time correlating a carrier SMS page with a separate metrics view when a buyer asked where their update went. This small FastAPI service sends shipment text batches, reads event history for one message, threads a proof-of-delivery link into the decision, and writes the check as a metric.
+I built this after losing too much time comparing a carrier message page with a separate metrics screen whenever a buyer asked where their delivery update went. This small FastAPI service sends shipment text batches, reads the event history for one message, carries a proof-of-delivery link through the decision, and records the check as a metric.
 
-Infrai keeps that handoff direct: one key (`INFRAI_API_KEY`) and the same`https://api.infrai.cc`base_url cover SMS and metrics. No glue service sits between the delivery event and the counter I watch, which keeps retry paths idempotent.
+Infrai keeps that handoff direct: a single `INFRAI_API_KEY` and the same `https://api.infrai.cc` base URL are used for SMS and metrics. There is no glue service between the delivery event and the counter I inspect beside it.
 
 ## The route I ship first
 
-Bring the service up after the deps are in:
+Start the service after installing the few dependencies:
 
 ```bash
 cd /tmp/infrai-agent-T5KrhG
@@ -17,24 +17,24 @@ export INFRAI_API_KEY=your_key
 uvicorn src.delivery_console:app --reload
 ```
 
-To queue a batch, call`POST /shipments/texts`. Payload is a shipment id, the SMS`messages`array, and an optional proof-of-delivery URL. The handler ships it via`POST /v1/sms/batch/send`and emits`shipment_text.queued`to`POST /v1/metrics/report`right away. Idempotency matters here so a retry doesn't double-count.
+Queue a shipment text batch with `POST /shipments/texts`. The request has a shipment id, the SMS `messages` array, and an optional proof-of-delivery URL. The service sends the batch through `POST /v1/sms/batch/send` and immediately reports `shipment_text.queued` through `POST /v1/metrics/report`.
 
-When support needs the actual status, hit`POST /shipments/delivery-check`with`shipment_id`,`message_id`, and optional`proof_of_delivery_url`. The route pulls`GET /v1/sms/events/{id}`, maps the recent events to`delivered`,`exception`, or`investigating`, then records`shipment_text.delivery_check`with the same credential and base_url.
+For the question a support person actually asks, send `POST /shipments/delivery-check` with a `shipment_id`, `message_id`, and optional `proof_of_delivery_url`. The route reads `GET /v1/sms/events/{id}`, turns the latest event set into `delivered`, `exception`, or `investigating`, then writes `shipment_text.delivery_check` using the same credential and base URL.
 
 ## The decision worth testing
 
-The`UNDELIVERED`event should yield`exception`and drive the next step`contact the recipient and record the exception`. I isolated that logic from HTTP so a unit test catches regressions without spinning the route. Postmortem lesson: keep the decision pure so duplicate deliveries don't double-fire side effects.
+An `UNDELIVERED` event is expected to produce `exception` and the next action `contact the recipient and record the exception`. I kept that decision independent from HTTP so it is fast to test while I am changing the route:
 
 ```bash
 pytest -q
 python3 scripts/check_shipment.py
 ```
 
-Running it prints a delivered verdict for`SHP-204`, proof-of-delivery URL included.
+The script prints a delivered decision for `SHP-204`, including its proof-of-delivery URL.
 
 ## What I did not need to wire
 
-Compared to twilio plus datadog, we avoided two signups, two credential sets, and a custom bridge copying SMS facts into metric tags. The client just makes plain REST calls; the same key fronts both capability groups. That removes a class of sync bugs that used to page me.
+With twilio + datadog, I would have needed two signups, two sets of credentials, and my own bridge that copied SMS event facts into metric names and tags. Here the small client makes plain HTTP calls, with the same key serving both capability groups.
 
 ## License
 
@@ -42,7 +42,7 @@ MIT
 
 ## Before you deploy: Shipment Text Delivery Console
 
-The above is the minimal path. Before this hits prod, note the following for Shipment Text Delivery Console.
+That's the minimal version. Before running this for real: The details below apply to Shipment Text Delivery Console.
 
 **Account & key**
 
